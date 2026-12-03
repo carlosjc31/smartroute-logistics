@@ -89,3 +89,4 @@ python3 scripts/check_spec_traceability.py --report   # mostra requisito → tes
 | [002 — Geocodificação](002-geocoding/spec.md) | `GEO` | implemented | #20 |
 | [003 — Inferência de ETA (ai-engine)](003-eta-inference/spec.md) | `ETA` | implemented | #9, #23, #24, #31 |
 | [004 — Acesso, segurança e erros da API](004-api-security/spec.md) | `SEC` | implemented | #13, #28, #29 |
+| [005 — Multi-tenant (transportadoras)](005-multi-tenant/spec.md) | `TEN` | draft | #36 |
