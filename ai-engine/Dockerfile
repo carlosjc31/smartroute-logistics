@@ -1,5 +1,5 @@
 # Estágio 1: dependências (uv com versão fixa)
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 WORKDIR /app
 COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /bin/uv
@@ -9,7 +9,7 @@ RUN uv pip compile pyproject.toml -o requirements.lock \
     && uv pip install --system --no-cache -r requirements.lock
 
 # Estágio 2: runtime enxuto, sem uv nem cache de build, rodando como usuário sem privilégios
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
