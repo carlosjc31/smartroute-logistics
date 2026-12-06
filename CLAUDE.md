@@ -52,6 +52,7 @@ cd backend-core
 ./mvnw test                      # unitários + contrato + PostgreSQL embarcado (zonky), sem Docker
 ./mvnw test -Dtest=TripTest      # um teste específico
 ./mvnw verify                    # + integração *IT (Testcontainers/WireMock, exige Docker) + JaCoCo ≥ 80%
+./mvnw verify -Pperf             # só a carga *PerfIT (1M viagens, p95 < 300 ms); workflow perf.yml
 ./mvnw spring-boot:test-run      # API com PostgreSQL embarcado; login exige `docker compose up -d keycloak`
 ./mvnw spring-boot:run           # perfil dev: requer Postgres em localhost:5432
 # Swagger: http://localhost:8080/swagger-ui.html · Health: /actuator/health
@@ -85,8 +86,9 @@ Pacote base `com.logistics.logistics`, um pacote de topo por módulo (Spring Mod
 |---|---|---|---|
 | `trip` | Viagens, ETA (ai-engine + heurística), ciclo de vida (spec 001) | eventos `TripCreated`, `TripStatusChanged` | `trip` |
 | `geocoding` | Nominatim com cache e 1 req/s (spec 002) | nenhuma (só a rota HTTP) | nenhum |
-| `audit` | Auditoria append-only (TRIP-010 a 013) | `AuditService`, `AuditAction`, `AuditEntry` | `audit` |
-| `shared` (aberto) | `Coordinates`, `PageResult`, exceções base, `security/`, `web/GlobalExceptionHandler`, `config/` | tudo | nenhum |
+| `audit` | Auditoria append-only (TRIP-010 a 013, TEN-022) | `AuditService`, `AuditAction`, `AuditEntry` | `audit` |
+| `tenant` | Transportadoras (cadastro e status), resolução da transportadora da requisição (spec 005) | `TenantDirectory` | `tenant` |
+| `shared` (aberto) | `Coordinates`, `PageResult`, exceções base, `security/`, `tenant/` (`TenantContext`, RLS), `web/GlobalExceptionHandler`, `config/` | tudo | nenhum |
 | `api` (aberto) | Interfaces e DTOs gerados do contrato (ADR 0009) | tudo | nenhum |
 
 Dentro de cada módulo:
@@ -104,7 +106,8 @@ Dentro de cada módulo:
 Fronteiras (verificadas por `architecture/ModularityTest` e `HexagonalArchitectureTest`):
 - Um módulo só usa o **pacote raiz** de outro (a API pública) e nunca `outro.domain`, `outro.application`
   ou `outro.infrastructure`. Sem ciclos. `shared` não depende de módulo nenhum.
-- Nenhum módulo lê tabela de outro: cada um usa o próprio schema (`trip.trips`, `audit.audit_log`).
+- Nenhum módulo lê tabela de outro: cada um usa o próprio schema (`trip.trips`, `audit.audit_log`,
+  `tenant.carriers`).
 - Comunicação entre módulos: chamada à API pública quando precisa da mesma transação (auditoria), ou
   evento de domínio. Consumidor de evento usa `@ApplicationModuleListener` (depois do commit, assíncrono,
   com outbox em `events.event_publication`). Eventos nunca carregam coordenadas nem endereços.
@@ -127,6 +130,16 @@ Regras:
   locais), `application-prod.properties` (sem padrões; falha se faltar variável). Nunca hardcode URLs
   ou credenciais.
 - Use `Clock` injetado em vez de `now()` direto nos casos de uso (testabilidade).
+- **Multi-tenant (spec 005, ADR 0010):** a transportadora vem só da claim `tenant_id`, validada pelo
+  `TenantResolutionInterceptor` (módulo `tenant`) e guardada em `shared.tenant.TenantContext`; os módulos a
+  leem pela porta `shared.application.CurrentTenantPort`. Toda tabela com dado de transportadora tem
+  `tenant_id`, índice começando por ele, política RLS e `GRANT` para `smartroute_app` na mesma migration
+  (`RlsCoverageTest` cobra), e as consultas filtram por `tenant_id` também. O `TenantContext` precisa
+  estar definido **antes** de a transação abrir (a variável `app.tenant_id` é definida ao tirar a conexão
+  do pool). Evento consumido em outro módulo implementa `TenantScopedEvent` (o `TenantEventListenerAdvisor`
+  define o tenant no ouvinte); job agendado chama `TenantContext.runAs(tenantId, ...)` **fora** do serviço
+  `@Transactional`. A API conecta com um usuário sem `BYPASSRLS` e o Flyway com o dono das tabelas; o
+  `DatabaseRoleGuard` impede subir com usuário que ignora a RLS.
 - Toda rota nova precisa de regra explícita em `SecurityConfig` (o padrão é `denyAll`) e de teste de
   acesso em `ApiSecurityTest` (ambos em `shared/security`). Perfis em `Roles`; a aplicação não importa
   Spring Security, e o ator vem da porta `shared.application.CurrentActorPort`.
@@ -158,10 +171,12 @@ Regras:
   `tests/test_contract.py`): atualize-os junto.
 
 Variáveis de ambiente: `SPRING_PROFILES_ACTIVE`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`,
-`SPRING_DATASOURCE_PASSWORD`, `AI_ENGINE_URL`, `AI_ENGINE_TOKEN`, `OIDC_ISSUER_URI`, `OIDC_JWK_SET_URI`,
+`SPRING_DATASOURCE_PASSWORD` (usuário da aplicação, sem `BYPASSRLS`), `SPRING_FLYWAY_USER`,
+`SPRING_FLYWAY_PASSWORD` (dono das tabelas), `AI_ENGINE_URL`, `AI_ENGINE_TOKEN`, `OIDC_ISSUER_URI`, `OIDC_JWK_SET_URI`,
 `OIDC_AUDIENCE`, `CORS_ALLOWED_ORIGINS`, `RATE_LIMIT_CAPACITY`, `GEOCODING_URL`, `GEOCODING_USER_AGENT`,
 `GEOCODING_COUNTRY_CODES` (backend); `SERVICE_TOKEN`, `MODEL_PATH`, `MODEL_SHA256` (ai-engine);
-`VITE_API_URL`, `VITE_PROXY_TARGET`, `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID` (frontend).
+`VITE_API_URL`, `VITE_PROXY_TARGET`, `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID` (frontend);
+`APP_DB_USER`, `APP_DB_PASSWORD` (compose: usuário da aplicação no banco).
 
 ## Frontend (por funcionalidade)
 
@@ -174,7 +189,7 @@ src/
     pages/, components/    telas e componentes da funcionalidade
   shared/                  base sem dependência de funcionalidade
     api/                   client.ts (fetch, ApiError), schema.d.ts (gerado) e types.ts (nomes)
-    auth/                  react-oidc-context: RequireAuth, UserMenu, config
+    auth/                  react-oidc-context: RequireAuth, UserMenu, SessionCacheGuard, TenantUnavailable, config
     layout/, lib/          Layout e formatadores (datas, coordenadas)
   test/                    setup e utils (renderRoute, mockFetch)
 ```
@@ -185,7 +200,9 @@ src/
 - Os tipos da API vêm do contrato: `shared/api/schema.d.ts` é gerado por `npm run generate:api` (não
   edite) e `types.ts` só dá nomes a eles. O CI falha se `schema.d.ts` estiver desatualizado.
 - Dados do servidor via TanStack Query; estado de filtro/página na URL.
-- Autenticação em `shared/auth/`: `RequireAuth` protege o layout, e `client.ts` anexa o token. Nunca guarde
+- Autenticação em `shared/auth/`: `RequireAuth` protege o layout, e `client.ts` anexa o token. O
+  `SessionCacheGuard` limpa o cache do TanStack Query quando o usuário muda (ou sai), e o `Layout` troca o
+  conteúdo pelo aviso `TenantUnavailable` quando a API responde o `403` `tenant-unavailable`. Nunca guarde
   token em `localStorage` nem implemente login próprio.
 - Datas enviadas com o fuso do navegador (`localInputToOffsetIso`).
 
@@ -221,6 +238,8 @@ src/
 
 ## Estado conhecido / dívidas
 
+- Retenção dos dados de transportadora desativada e rota de leitura da auditoria das transportadoras:
+  questões em aberto da spec 005.
 - Perfis `DRIVER` e `CUSTOMER` ainda sem acesso: dependem do vínculo com a viagem (Fase 4, #38, #39).
 - Rate limit em memória (por instância); multi-réplica exige Redis.
 - Outbox sem consumidor ainda: o primeiro (#43) define a reentrega de publicações pendentes

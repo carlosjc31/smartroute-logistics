@@ -10,8 +10,9 @@ import com.logistics.logistics.trip.domain.TripStatus;
 public interface TripRepositoryPort {
   Trip save(Trip trip);
 
-  Optional<Trip> findById(UUID id);
+  /** Só encontra a viagem se ela for da transportadora informada (TEN-014). */
+  Optional<Trip> findById(UUID tenantId, UUID id);
 
-  /** Lista viagens da mais recente para a mais antiga, opcionalmente filtrando por status. */
-  PageResult<Trip> findAll(TripStatus status, int page, int size);
+  /** Viagens da transportadora, da mais recente para a mais antiga, opcionalmente filtrando por status. */
+  PageResult<Trip> findAll(UUID tenantId, TripStatus status, int page, int size);
 }

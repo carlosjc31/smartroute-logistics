@@ -2,6 +2,7 @@ package com.logistics.logistics.shared.security;
 
 import static com.logistics.logistics.shared.security.Roles.ADMIN;
 import static com.logistics.logistics.shared.security.Roles.DISPATCHER;
+import static com.logistics.logistics.shared.security.Roles.PLATFORM_ADMIN;
 
 import java.time.Duration;
 import java.util.List;
@@ -25,7 +26,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 /**
  * API stateless protegida por JWT do Keycloak (OAuth2 Resource Server).
  *
- * <p>Perfis: ADMIN e DISPATCHER operam viagens; só ADMIN lê a auditoria. DRIVER e CUSTOMER ainda não têm
+ * <p>Perfis: ADMIN e DISPATCHER operam viagens, só na própria transportadora (spec 005); só ADMIN lê a auditoria;
+ * só PLATFORM_ADMIN cadastra transportadoras. DRIVER e CUSTOMER ainda não têm
  * acesso: precisam de vínculo com a viagem (motorista/cliente), que chega na Fase 4 (#38, #39).
  */
 @Configuration
@@ -52,6 +54,7 @@ public class SecurityConfig {
             .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
             .requestMatchers("/api/v1/audit/**").hasRole(ADMIN)
             .requestMatchers("/api/v1/trips/**", "/api/v1/geocode").hasAnyRole(ADMIN, DISPATCHER)
+            .requestMatchers("/api/v1/carriers", "/api/v1/carriers/**").hasRole(PLATFORM_ADMIN)
             .anyRequest().denyAll())
         .oauth2ResourceServer(oauth -> oauth
             .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))

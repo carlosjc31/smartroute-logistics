@@ -25,6 +25,9 @@ public class TripEntity {
     @Id
     private UUID id;
 
+    @Column(nullable = false, updatable = false)
+    private UUID tenantId;
+
     @Column(nullable = false)
     private Double originLat;
     @Column(nullable = false)

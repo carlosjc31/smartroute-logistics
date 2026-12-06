@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { User } from 'oidc-client-ts'
-import { ApiError, request } from './client'
+import { ApiError, TENANT_UNAVAILABLE_TYPE, isTenantUnavailable, request } from './client'
+import { shouldRetry } from './queryClient'
 import { OIDC_AUTHORITY, OIDC_CLIENT_ID } from '../auth/config'
 import { jsonResponse, mockFetch } from '../../test/utils'
 
@@ -84,5 +85,32 @@ describe('autenticação', () => {
     mockFetch(() => jsonResponse({ title: 'Não autenticado', detail: 'Faça login para acessar este recurso.' }, 401))
 
     await expect(request('/api/v1/trips')).rejects.toMatchObject({ status: 401, message: 'Faça login para acessar este recurso.' })
+  })
+})
+
+describe('transportadora indisponível', () => {
+  const tenantUnavailable = {
+    type: TENANT_UNAVAILABLE_TYPE,
+    title: 'Transportadora indisponível',
+    detail: 'Seu usuário não está vinculado a uma transportadora ativa. Fale com o administrador.',
+  }
+
+  // @req TEN-030
+  it('reconhece o 403 de transportadora indisponível pelo type', async () => {
+    mockFetch(() => jsonResponse(tenantUnavailable, 403))
+
+    const error = await request('/api/v1/trips').catch((e: unknown) => e)
+
+    expect(isTenantUnavailable(error)).toBe(true)
+    expect(isTenantUnavailable(new ApiError(403, { title: 'Acesso negado' }))).toBe(false)
+    expect(isTenantUnavailable(new Error('outro'))).toBe(false)
+  })
+
+  // @req TEN-030
+  it('não tenta a requisição de novo quando falta a transportadora', () => {
+    expect(shouldRetry(0, new ApiError(403, tenantUnavailable))).toBe(false)
+    // Os demais erros mantêm uma nova tentativa
+    expect(shouldRetry(0, new ApiError(502, {}))).toBe(true)
+    expect(shouldRetry(1, new ApiError(502, {}))).toBe(false)
   })
 })

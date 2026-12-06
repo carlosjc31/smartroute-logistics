@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +20,9 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import com.logistics.logistics.geocoding.domain.GeoLocation;
 import com.logistics.logistics.shared.domain.Coordinates;
+import com.logistics.logistics.shared.tenant.TenantContext;
+import com.logistics.logistics.shared.tenant.TenantContextAdapter;
+import com.logistics.logistics.support.TestTenants;
 
 /** Cache do {@link GeocodingService} com o proxy real do Spring, sem o restante da aplicação. */
 @SpringJUnitConfig(GeocodingCacheTest.Config.class)
@@ -40,7 +44,7 @@ class GeocodingCacheTest {
       return new GeocodingService(query -> {
         PROVIDER_CALLS.add(query);
         return query.equals("Campinas") ? Optional.of(CAMPINAS) : Optional.empty();
-      });
+      }, new TenantContextAdapter());
     }
   }
 
@@ -51,6 +55,12 @@ class GeocodingCacheTest {
   void reset() {
     PROVIDER_CALLS.clear();
     cacheManager.getCache("geocoding").clear();
+    TenantContext.set(TestTenants.A);
+  }
+
+  @AfterEach
+  void clearTenant() {
+    TenantContext.clear();
   }
 
   // @req GEO-003
@@ -60,6 +70,17 @@ class GeocodingCacheTest {
     assertThat(service.geocode("  campinas ")).isEqualTo(CAMPINAS);
 
     assertThat(PROVIDER_CALLS).containsExactly("Campinas");
+  }
+
+  // Questão em aberto da spec 005: um acerto de cache não pode revelar a outra transportadora o que já foi buscado
+  @Test
+  void cacheIsNotSharedBetweenCarriers() {
+    service.geocode("Campinas");
+    TenantContext.runAs(TestTenants.B, () -> service.geocode("Campinas"));
+    service.geocode("campinas");
+
+    assertThat(PROVIDER_CALLS).containsExactly("Campinas", "Campinas");
+    assertThat(cacheManager.getCache("geocoding").get(TestTenants.A + ":campinas")).isNotNull();
   }
 
   // @req GEO-003

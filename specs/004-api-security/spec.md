@@ -26,7 +26,8 @@ vários tenants. Decisões em [ADR 0005](../../docs/adr/0005-keycloak-oidc-pkce.
 
 ## Fora do escopo
 
-- Isolamento por tenant (#36). Rate limit distribuído (Redis). MFA obrigatório.
+- Rate limit distribuído (Redis). MFA obrigatório. O isolamento por transportadora está na
+  ([spec 005](../005-multi-tenant/spec.md)).
 
 ## Atores e perfis
 

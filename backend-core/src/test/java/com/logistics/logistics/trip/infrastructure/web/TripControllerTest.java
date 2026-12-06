@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -29,12 +30,13 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.logistics.logistics.shared.application.PageResult;
 import com.logistics.logistics.shared.domain.Coordinates;
 import com.logistics.logistics.shared.security.SecurityConfig;
+import com.logistics.logistics.support.TestTenants;
+import com.logistics.logistics.support.WithTenantUser;
 import com.logistics.logistics.trip.application.CreateTripCommand;
 import com.logistics.logistics.trip.application.TripNotFoundException;
 import com.logistics.logistics.trip.application.TripService;
@@ -45,12 +47,12 @@ import com.logistics.logistics.trip.domain.Trip;
 import com.logistics.logistics.trip.domain.TripStatus;
 
 @WebMvcTest(TripController.class)
-@Import(SecurityConfig.class)
-@WithMockUser(roles = "DISPATCHER")
+@Import({SecurityConfig.class, TestTenants.ActiveDirectory.class})
+@WithTenantUser(roles = "DISPATCHER")
 @ExtendWith(OutputCaptureExtension.class)
 class TripControllerTest {
 
-  private static final Trip TRIP = Trip.create(new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17),
+  private static final Trip TRIP = Trip.create(TestTenants.A, new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17),
           "São Paulo", "Rio de Janeiro", 10.0, OffsetDateTime.of(2030, 1, 1, 8, 0, 0, 0, ZoneOffset.ofHours(-3)),
           OffsetDateTime.of(2029, 12, 31, 12, 0, 0, 0, ZoneOffset.UTC))
       .withPrediction(new EtaPrediction(5.0, 0.89, "v1", EtaSource.MODEL));
@@ -133,6 +135,42 @@ class TripControllerTest {
     mvc.perform(patch("/api/v1/trips/{id}/status", TRIP.id())
             .contentType(MediaType.APPLICATION_JSON).content("{\"status\": \"COMPLETED\"}"))
         .andExpect(status().isConflict());
+  }
+
+  // @req TEN-014
+  @Test
+  void invalidStatusBodyForATripNotVisibleToTheCarrierIs404NotA400() throws Exception {
+    UUID foreign = UUID.randomUUID();
+    when(tripService.getTrip(foreign)).thenThrow(new TripNotFoundException(foreign));
+
+    for (String body : new String[] {"{\"status\": \"VOANDO\"}", "{}", "não é json"})
+      mvc.perform(patch("/api/v1/trips/{id}/status", foreign).contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(status().isNotFound())
+          .andExpect(jsonPath("$.title").value("Recurso não encontrado"))
+          .andExpect(jsonPath("$.detail").value("Viagem não encontrada: " + foreign));
+    verify(tripService, never()).updateStatus(any(), any());
+  }
+
+  // @req TEN-014, TRIP-007
+  @Test
+  void invalidStatusBodyForAVisibleTripIsStill400() throws Exception {
+    when(tripService.getTrip(TRIP.id())).thenReturn(TRIP);
+
+    mvc.perform(patch("/api/v1/trips/{id}/status", TRIP.id()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors.status").exists());
+    mvc.perform(patch("/api/v1/trips/{id}/status", TRIP.id()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"status\": \"VOANDO\"}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  // @req TEN-014
+  @Test
+  void invalidCreationBodyIsNotAffected() throws Exception {
+    mvc.perform(post("/api/v1/trips").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors.originLat").exists());
+    verify(tripService, never()).getTrip(any());
   }
 
   // @req SEC-010

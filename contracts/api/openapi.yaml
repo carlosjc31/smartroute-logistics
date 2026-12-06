@@ -10,7 +10,7 @@ info:
 
     Toda rota exige um JWT do Keycloak (`Authorization: Bearer`). O perfil exigido está na descrição de
     cada operação; perfil sem acesso recebe 403. Erros seguem a RFC 7807 (`application/problem+json`).
-    Requisitos: specs 001 (viagens), 002 (geocodificação) e 004 (segurança da API).
+    Requisitos: specs 001 (viagens), 002 (geocodificação), 004 (segurança da API) e 005 (multi-tenant).
 servers:
   - url: /
 security:
@@ -22,6 +22,8 @@ tags:
     description: Geocodificação
   - name: audit
     description: Auditoria
+  - name: carriers
+    description: Transportadoras (plataforma)
 
 paths:
   /api/v1/trips:
@@ -216,6 +218,140 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /api/v1/carriers:
+    post:
+      tags: [carriers]
+      operationId: createCarrier
+      summary: Cadastra uma transportadora (status ACTIVE)
+      description: "Perfil: PLATFORM_ADMIN (TEN-020). Requisitos: TEN-001, TEN-002, TEN-022."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierRequest'
+      responses:
+        '201':
+          description: Transportadora criada
+          headers:
+            Location:
+              description: URL da transportadora criada
+              schema:
+                type: string
+                format: uri
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Carrier'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: CNPJ já cadastrado em outra transportadora
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    get:
+      tags: [carriers]
+      operationId: listCarriers
+      summary: Lista as transportadoras em ordem alfabética, com filtro opcional por status
+      description: "Perfil: PLATFORM_ADMIN (TEN-020). Requisito: TEN-003."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CarrierStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de transportadoras
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/carriers/{id}:
+    get:
+      tags: [carriers]
+      operationId: getCarrier
+      summary: Detalha uma transportadora
+      description: "Perfil: PLATFORM_ADMIN (TEN-020). Requisito: TEN-003."
+      parameters:
+        - $ref: '#/components/parameters/CarrierId'
+      responses:
+        '200':
+          description: Transportadora
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Carrier'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/carriers/{id}/status:
+    patch:
+      tags: [carriers]
+      operationId: updateCarrierStatus
+      summary: Ativa ou desativa uma transportadora (nada é apagado)
+      description: |
+        Perfil: PLATFORM_ADMIN (TEN-020). Requisitos: TEN-004, TEN-012, TEN-022. Os usuários de uma
+        transportadora desativada perdem o acesso em até 60 segundos.
+      parameters:
+        - $ref: '#/components/parameters/CarrierId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierStatusUpdate'
+      responses:
+        '200':
+          description: Transportadora com o novo status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Carrier'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: A transportadora já está com o status pedido
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
 components:
   securitySchemes:
     bearer:
@@ -225,6 +361,13 @@ components:
 
   parameters:
     TripId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CarrierId:
       name: id
       in: path
       required: true
@@ -263,7 +406,22 @@ components:
     Unauthorized:
       description: Token ausente, inválido ou expirado
     Forbidden:
-      description: O perfil do usuário não tem acesso à operação
+      description: |
+        O perfil do usuário não tem acesso à operação. Nas rotas de viagens, auditoria e geocodificação, um
+        usuário com o perfil certo também recebe 403, com `type` `urn:smartroute:problem:tenant-unavailable`,
+        quando o token não traz uma transportadora ativa (claim `tenant_id`) (spec 005, TEN-011).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            tenantUnavailable:
+              summary: Usuário sem transportadora ativa
+              value:
+                type: urn:smartroute:problem:tenant-unavailable
+                title: Transportadora indisponível
+                status: 403
+                detail: Seu usuário não está vinculado a uma transportadora ativa. Fale com o administrador.
     NotFound:
       description: Recurso não encontrado
       content:
@@ -427,6 +585,78 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Trip'
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalItems:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+
+    CarrierStatus:
+      type: string
+      description: INACTIVE bloqueia o acesso dos usuários da transportadora, sem apagar dados (TEN-004, TEN-011)
+      enum: [ACTIVE, INACTIVE]
+
+    CarrierRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          pattern: '^\S(.*\S)?$'
+          description: Nome, sem espaços nas pontas. Nomes repetidos são aceitos.
+          example: Rápido Sul Ltda
+        cnpj:
+          type: string
+          pattern: '^(\d{14}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})$'
+          description: Opcional, com ou sem máscara; os dígitos verificadores são conferidos (400 no campo cnpj).
+          example: 11.222.333/0001-81
+
+    Carrier:
+      type: object
+      required: [id, name, status, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        cnpj:
+          type: string
+          description: Só os 14 dígitos; ausente se não informado
+          example: '11222333000181'
+        status:
+          $ref: '#/components/schemas/CarrierStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CarrierStatusUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/CarrierStatus'
+
+    CarrierPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Carrier'
         page:
           type: integer
           format: int32

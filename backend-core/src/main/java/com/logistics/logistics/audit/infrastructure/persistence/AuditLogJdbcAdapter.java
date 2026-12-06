@@ -37,20 +37,20 @@ public class AuditLogJdbcAdapter implements AuditLogPort {
   @Override
   public void append(AuditEntry entry) {
     jdbc.update("""
-        INSERT INTO audit.audit_log (id, occurred_at, actor, action, entity_type, entity_id, before_state, after_state)
-        VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)""",
-        entry.id(), entry.occurredAt(), entry.actor(), entry.action().name(), entry.entityType(), entry.entityId(),
+        INSERT INTO audit.audit_log (id, tenant_id, occurred_at, actor, action, entity_type, entity_id, before_state, after_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)""",
+        entry.id(), entry.tenantId(), entry.occurredAt(), entry.actor(), entry.action().name(), entry.entityType(), entry.entityId(),
         toJson(entry.before()), toJson(entry.after()));
   }
 
   @Override
-  public PageResult<AuditEntry> findByEntity(String entityType, UUID entityId, int page, int size) {
-    Long total = jdbc.queryForObject("SELECT count(*) FROM audit.audit_log WHERE entity_type = ? AND entity_id = ?",
-        Long.class, entityType, entityId);
+  public PageResult<AuditEntry> findByEntity(UUID tenantId, String entityType, UUID entityId, int page, int size) {
+    Long total = jdbc.queryForObject("SELECT count(*) FROM audit.audit_log WHERE tenant_id = ? AND entity_type = ? AND entity_id = ?",
+        Long.class, tenantId, entityType, entityId);
     List<AuditEntry> items = jdbc.query("""
-        SELECT * FROM audit.audit_log WHERE entity_type = ? AND entity_id = ?
+        SELECT * FROM audit.audit_log WHERE tenant_id = ? AND entity_type = ? AND entity_id = ?
         ORDER BY occurred_at DESC, id LIMIT ? OFFSET ?""",
-        rowMapper(), entityType, entityId, size, (long) page * size);
+        rowMapper(), tenantId, entityType, entityId, size, (long) page * size);
     long totalItems = total == null ? 0 : total;
     return new PageResult<>(items, page, size, totalItems, (int) Math.ceil((double) totalItems / size));
   }
@@ -58,6 +58,7 @@ public class AuditLogJdbcAdapter implements AuditLogPort {
   private RowMapper<AuditEntry> rowMapper() {
     return (ResultSet rs, int row) -> new AuditEntry(
         rs.getObject("id", UUID.class),
+        rs.getObject("tenant_id", UUID.class),
         rs.getObject("occurred_at", OffsetDateTime.class),
         rs.getString("actor"),
         AuditAction.valueOf(rs.getString("action")),

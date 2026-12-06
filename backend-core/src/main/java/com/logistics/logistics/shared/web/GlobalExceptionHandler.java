@@ -1,5 +1,6 @@
 package com.logistics.logistics.shared.web;
 
+import java.net.URI;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -20,7 +21,9 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 import com.logistics.logistics.shared.application.DependencyUnavailableException;
 import com.logistics.logistics.shared.application.NotFoundException;
+import com.logistics.logistics.shared.application.TenantUnavailableException;
 import com.logistics.logistics.shared.domain.DomainException;
+import com.logistics.logistics.shared.domain.InvalidFieldException;
 
 import jakarta.validation.ConstraintViolationException;
 
@@ -28,16 +31,41 @@ import jakarta.validation.ConstraintViolationException;
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
+  /** {@code type} do 403 de usuário sem transportadora ativa (contrato, resposta Forbidden). */
+  public static final URI TENANT_UNAVAILABLE = URI.create("urn:smartroute:problem:tenant-unavailable");
+
   private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
   @ExceptionHandler(NotFoundException.class)
   ProblemDetail handleNotFound(NotFoundException e) {
+    return notFound(e);
+  }
+
+  /** Corpo do 404, também usado por quem precisa responder "não encontrado" antes de outro erro (TEN-014). */
+  public static ProblemDetail notFound(NotFoundException e) {
     return problem(HttpStatus.NOT_FOUND, "Recurso não encontrado", e.getMessage());
   }
 
   @ExceptionHandler(DomainException.class)
   ProblemDetail handleDomainRule(DomainException e) {
     return problem(HttpStatus.CONFLICT, "Regra de negócio violada", e.getMessage());
+  }
+
+  /** Regra de domínio sobre um campo de entrada: mesmo formato da validação do contrato (400 com errors). */
+  @ExceptionHandler(InvalidFieldException.class)
+  ProblemDetail handleInvalidField(InvalidFieldException e) {
+    ProblemDetail body = problem(HttpStatus.BAD_REQUEST, "Dados inválidos", "Um ou mais campos são inválidos.");
+    body.setProperty("errors", Map.of(e.field(), e.getMessage()));
+    return body;
+  }
+
+  /** TEN-011: a mesma resposta para claim ausente, inválida, transportadora inexistente ou inativa. */
+  @ExceptionHandler(TenantUnavailableException.class)
+  ProblemDetail handleTenantUnavailable(TenantUnavailableException e) {
+    ProblemDetail body = problem(HttpStatus.FORBIDDEN, "Transportadora indisponível",
+        TenantUnavailableException.USER_MESSAGE);
+    body.setType(TENANT_UNAVAILABLE);
+    return body;
   }
 
   @ExceptionHandler(IllegalArgumentException.class)

@@ -18,6 +18,8 @@ import com.logistics.logistics.audit.AuditAction;
 import com.logistics.logistics.audit.AuditEntry;
 import com.logistics.logistics.shared.application.PageResult;
 
+import com.logistics.logistics.support.TestTenants;
+
 import io.zonky.test.db.AutoConfigureEmbeddedDatabase;
 
 @SpringBootTest
@@ -37,7 +39,7 @@ class AuditLogJdbcAdapterTest {
         Map.of("status", "PENDING"), Map.of("status", "IN_TRANSIT", "payloadWeight", 12.5)));
     adapter.append(entry(UUID.randomUUID(), t0, AuditAction.TRIP_CREATED, null, Map.of("status", "PENDING")));
 
-    PageResult<AuditEntry> history = adapter.findByEntity("TRIP", tripId, 0, 10);
+    PageResult<AuditEntry> history = adapter.findByEntity(TestTenants.A, "TRIP", tripId, 0, 10);
 
     assertThat(history.totalItems()).isEqualTo(2);
     assertThat(history.totalPages()).isEqualTo(1);
@@ -48,8 +50,21 @@ class AuditLogJdbcAdapterTest {
     assertThat(latest.before()).isEqualTo(Map.of("status", "PENDING"));
     assertThat(latest.after()).isEqualTo(Map.of("status", "IN_TRANSIT", "payloadWeight", 12.5));
     assertThat(history.items().get(1).before()).isNull();
-    assertThat(adapter.findByEntity("TRIP", tripId, 1, 1).items()).extracting(AuditEntry::action)
+    assertThat(adapter.findByEntity(TestTenants.A, "TRIP", tripId, 1, 1).items()).extracting(AuditEntry::action)
         .containsExactly(AuditAction.TRIP_CREATED);
+  }
+
+  // @req TEN-015
+  @Test
+  void storesTheCarrierAndReadsOnlyThatCarriersHistory() {
+    UUID tripId = UUID.randomUUID();
+    adapter.append(entry(tripId, OffsetDateTime.now(ZoneOffset.UTC), AuditAction.TRIP_CREATED, null,
+        Map.of("status", "PENDING")));
+
+    assertThat(jdbc.queryForObject("SELECT tenant_id FROM audit.audit_log WHERE entity_id = ?", UUID.class, tripId))
+        .isEqualTo(TestTenants.A);
+    assertThat(adapter.findByEntity(TestTenants.B, "TRIP", tripId, 0, 10).totalItems()).isZero();
+    assertThat(adapter.findByEntity(TestTenants.A, "TRIP", tripId, 0, 10).totalItems()).isEqualTo(1);
   }
 
   // @req TRIP-012
@@ -65,12 +80,12 @@ class AuditLogJdbcAdapterTest {
         .isInstanceOf(DataAccessException.class).hasMessageContaining("somente inserção");
     assertThatThrownBy(() -> jdbc.execute("TRUNCATE audit.audit_log"))
         .isInstanceOf(DataAccessException.class).hasMessageContaining("somente inserção");
-    assertThat(adapter.findByEntity("TRIP", tripId, 0, 10).items()).singleElement()
+    assertThat(adapter.findByEntity(TestTenants.A, "TRIP", tripId, 0, 10).items()).singleElement()
         .extracting(AuditEntry::actor).isEqualTo("ana.despacho");
   }
 
   private static AuditEntry entry(UUID tripId, OffsetDateTime at, AuditAction action, Map<String, Object> before,
       Map<String, Object> after) {
-    return new AuditEntry(UUID.randomUUID(), at, "ana.despacho", action, "TRIP", tripId, before, after);
+    return new AuditEntry(UUID.randomUUID(), TestTenants.A, at, "ana.despacho", action, "TRIP", tripId, before, after);
   }
 }

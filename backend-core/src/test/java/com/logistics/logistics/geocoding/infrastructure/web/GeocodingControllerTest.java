@@ -15,7 +15,6 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.client.ResourceAccessException;
 
@@ -25,11 +24,13 @@ import com.logistics.logistics.geocoding.application.LocationNotFoundException;
 import com.logistics.logistics.geocoding.domain.GeoLocation;
 import com.logistics.logistics.shared.domain.Coordinates;
 import com.logistics.logistics.shared.security.SecurityConfig;
+import com.logistics.logistics.support.TestTenants;
+import com.logistics.logistics.support.WithTenantUser;
 
 /** Rotas de geocodificação (spec 002). */
 @WebMvcTest(GeocodingController.class)
-@Import(SecurityConfig.class)
-@WithMockUser(roles = "DISPATCHER")
+@Import({SecurityConfig.class, TestTenants.ActiveDirectory.class})
+@WithTenantUser(roles = "DISPATCHER")
 @ExtendWith(OutputCaptureExtension.class)
 class GeocodingControllerTest {
 

@@ -1,7 +1,10 @@
 import { NavLink, Outlet } from 'react-router'
 import { UserMenu } from '../auth/UserMenu'
+import { TenantUnavailable } from '../auth/TenantUnavailable'
+import { useTenantUnavailable } from '../auth/useTenantUnavailable'
 
 export function Layout() {
+  const tenantUnavailable = useTenantUnavailable()
   return (
     <div className="app">
       <header className="topbar">
@@ -13,7 +16,7 @@ export function Layout() {
         <UserMenu />
       </header>
       <main className="content">
-        <Outlet />
+        {tenantUnavailable ? <TenantUnavailable /> : <Outlet />}
       </main>
     </div>
   )

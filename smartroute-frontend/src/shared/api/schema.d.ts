@@ -108,6 +108,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/carriers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lista as transportadoras em ordem alfabética, com filtro opcional por status
+         * @description Perfil: PLATFORM_ADMIN (TEN-020). Requisito: TEN-003.
+         */
+        get: operations["listCarriers"];
+        put?: never;
+        /**
+         * Cadastra uma transportadora (status ACTIVE)
+         * @description Perfil: PLATFORM_ADMIN (TEN-020). Requisitos: TEN-001, TEN-002, TEN-022.
+         */
+        post: operations["createCarrier"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/carriers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Detalha uma transportadora
+         * @description Perfil: PLATFORM_ADMIN (TEN-020). Requisito: TEN-003.
+         */
+        get: operations["getCarrier"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/carriers/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Ativa ou desativa uma transportadora (nada é apagado)
+         * @description Perfil: PLATFORM_ADMIN (TEN-020). Requisitos: TEN-004, TEN-012, TEN-022. Os usuários de uma
+         *     transportadora desativada perdem o acesso em até 60 segundos.
+         */
+        patch: operations["updateCarrierStatus"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -193,6 +258,52 @@ export interface components {
             /** Format: int32 */
             totalPages: number;
         };
+        /**
+         * @description INACTIVE bloqueia o acesso dos usuários da transportadora, sem apagar dados (TEN-004, TEN-011)
+         * @enum {string}
+         */
+        CarrierStatus: "ACTIVE" | "INACTIVE";
+        CarrierRequest: {
+            /**
+             * @description Nome, sem espaços nas pontas. Nomes repetidos são aceitos.
+             * @example Rápido Sul Ltda
+             */
+            name: string;
+            /**
+             * @description Opcional, com ou sem máscara; os dígitos verificadores são conferidos (400 no campo cnpj).
+             * @example 11.222.333/0001-81
+             */
+            cnpj?: string;
+        };
+        Carrier: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * @description Só os 14 dígitos; ausente se não informado
+             * @example 11222333000181
+             */
+            cnpj?: string;
+            status: components["schemas"]["CarrierStatus"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CarrierStatusUpdate: {
+            status: components["schemas"]["CarrierStatus"];
+        };
+        CarrierPage: {
+            items: components["schemas"]["Carrier"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            totalItems: number;
+            /** Format: int32 */
+            totalPages: number;
+        };
         GeocodeResult: {
             displayName: string;
             /** Format: double */
@@ -261,12 +372,18 @@ export interface components {
             };
             content?: never;
         };
-        /** @description O perfil do usuário não tem acesso à operação */
+        /**
+         * @description O perfil do usuário não tem acesso à operação. Nas rotas de viagens, auditoria e geocodificação, um
+         *     usuário com o perfil certo também recebe 403, com `type` `urn:smartroute:problem:tenant-unavailable`,
+         *     quando o token não traz uma transportadora ativa (claim `tenant_id`) (spec 005, TEN-011).
+         */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
             };
-            content?: never;
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
         };
         /** @description Recurso não encontrado */
         NotFound: {
@@ -288,6 +405,7 @@ export interface components {
     };
     parameters: {
         TripId: string;
+        CarrierId: string;
         /** @description Página, a partir de 0 */
         Page: number;
         /** @description Itens por página */
@@ -491,6 +609,142 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listCarriers: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["CarrierStatus"];
+                /** @description Página, a partir de 0 */
+                page?: components["parameters"]["Page"];
+                /** @description Itens por página */
+                size?: components["parameters"]["Size"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de transportadoras */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CarrierPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    createCarrier: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CarrierRequest"];
+            };
+        };
+        responses: {
+            /** @description Transportadora criada */
+            201: {
+                headers: {
+                    /** @description URL da transportadora criada */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Carrier"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description CNPJ já cadastrado em outra transportadora */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getCarrier: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CarrierId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Transportadora */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Carrier"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    updateCarrierStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CarrierId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CarrierStatusUpdate"];
+            };
+        };
+        responses: {
+            /** @description Transportadora com o novo status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Carrier"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description A transportadora já está com o status pedido */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             429: components["responses"]["TooManyRequests"];
         };
     };

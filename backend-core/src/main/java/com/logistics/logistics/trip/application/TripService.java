@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.logistics.logistics.audit.AuditAction;
 import com.logistics.logistics.audit.AuditService;
+import com.logistics.logistics.shared.application.CurrentTenantPort;
 import com.logistics.logistics.shared.application.PageResult;
 import com.logistics.logistics.trip.TripCreated;
 import com.logistics.logistics.trip.TripStatusChanged;
@@ -29,35 +30,39 @@ public class TripService {
   private final EtaPredictionPort etaPrediction;
   private final AuditService audit;
   private final ApplicationEventPublisher events;
+  private final CurrentTenantPort tenant;
   private final Clock clock;
 
   public TripService(TripRepositoryPort repository, EtaPredictionPort etaPrediction, AuditService audit,
-      ApplicationEventPublisher events, Clock clock) {
+      ApplicationEventPublisher events, CurrentTenantPort tenant, Clock clock) {
     this.repository = repository;
     this.etaPrediction = etaPrediction;
     this.audit = audit;
     this.events = events;
+    this.tenant = tenant;
     this.clock = clock;
   }
 
   @Transactional
   public Trip createTrip(CreateTripCommand command) {
-    Trip trip = Trip.create(command.origin(), command.destination(), command.originLabel(),
+    // TEN-010: a transportadora vem do usuário (token), nunca do comando
+    Trip trip = Trip.create(tenant.requireTenant(), command.origin(), command.destination(), command.originLabel(),
         command.destinationLabel(), command.payloadWeight(), command.departureTime(), OffsetDateTime.now(clock));
     Trip saved = repository.save(trip.withPrediction(predict(trip)));
     audit.record(AuditAction.TRIP_CREATED, AuditService.TRIP, saved.id(), null, TripAuditSnapshot.of(saved));
-    events.publishEvent(new TripCreated(saved.id(), saved.status().name(), saved.departureTime(), saved.createdAt()));
+    events.publishEvent(new TripCreated(saved.id(), saved.tenantId(), saved.status().name(), saved.departureTime(), saved.createdAt()));
     return saved;
   }
 
   @Transactional(readOnly = true)
   public Trip getTrip(UUID id) {
-    return repository.findById(id).orElseThrow(() -> new TripNotFoundException(id));
+    // TEN-014: viagem de outra transportadora responde como inexistente
+    return repository.findById(tenant.requireTenant(), id).orElseThrow(() -> new TripNotFoundException(id));
   }
 
   @Transactional(readOnly = true)
   public PageResult<Trip> listTrips(TripStatus status, int page, int size) {
-    return repository.findAll(status, page, size);
+    return repository.findAll(tenant.requireTenant(), status, page, size);
   }
 
   @Transactional
@@ -66,7 +71,7 @@ public class TripService {
     Trip saved = repository.save(current.transitionTo(target, OffsetDateTime.now(clock)));
     audit.record(AuditAction.TRIP_STATUS_CHANGED, AuditService.TRIP, saved.id(), TripAuditSnapshot.of(current),
         TripAuditSnapshot.of(saved));
-    events.publishEvent(new TripStatusChanged(saved.id(), current.status().name(), saved.status().name(),
+    events.publishEvent(new TripStatusChanged(saved.id(), saved.tenantId(), current.status().name(), saved.status().name(),
         OffsetDateTime.now(clock)));
     return saved;
   }

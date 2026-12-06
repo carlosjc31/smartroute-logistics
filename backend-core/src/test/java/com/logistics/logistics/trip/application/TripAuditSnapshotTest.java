@@ -8,6 +8,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.logistics.logistics.support.TestTenants;
 import com.logistics.logistics.shared.domain.Coordinates;
 import com.logistics.logistics.trip.domain.EtaPrediction;
 import com.logistics.logistics.trip.domain.EtaSource;
@@ -16,7 +17,7 @@ import com.logistics.logistics.trip.domain.TripStatus;
 
 class TripAuditSnapshotTest {
 
-  private static final Trip TRIP = Trip.create(new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17),
+  private static final Trip TRIP = Trip.create(TestTenants.A, new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17),
           "Rua das Flores, 10", "Av. Atlântica, 500", 12.0,
           OffsetDateTime.of(2030, 1, 2, 8, 0, 0, 0, ZoneOffset.ofHours(-3)), OffsetDateTime.now(ZoneOffset.UTC))
       .withPrediction(new EtaPrediction(5.0, 0.89, "v1", EtaSource.MODEL));

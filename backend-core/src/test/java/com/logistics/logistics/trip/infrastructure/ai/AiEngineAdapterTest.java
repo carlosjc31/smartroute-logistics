@@ -19,6 +19,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
 
+import com.logistics.logistics.support.TestTenants;
 import com.logistics.logistics.shared.domain.Coordinates;
 import com.logistics.logistics.trip.application.EtaPredictionUnavailableException;
 import com.logistics.logistics.trip.domain.EtaPrediction;
@@ -31,7 +32,7 @@ import io.github.resilience4j.retry.RetryRegistry;
 
 class AiEngineAdapterTest {
 
-  private static final Trip TRIP = Trip.create(new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17),
+  private static final Trip TRIP = Trip.create(TestTenants.A, new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17),
       null, null, 10.0, OffsetDateTime.of(2030, 1, 1, 8, 0, 0, 0, ZoneOffset.ofHours(-3)), OffsetDateTime.now());
 
   private MockRestServiceServer server;

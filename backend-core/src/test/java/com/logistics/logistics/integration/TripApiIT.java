@@ -28,7 +28,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -54,6 +53,10 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
+import com.logistics.logistics.shared.tenant.TenantContext;
+import com.logistics.logistics.support.AppUserPostgres;
+import com.logistics.logistics.support.TestTenants;
+
 /**
  * Ponta a ponta no backend: HTTP → segurança (JWT) → controller → caso de uso → PostgreSQL real
  * (Testcontainers), com o ai-engine, o Nominatim e o JWKS do Keycloak simulados pelo WireMock. Os tokens são
@@ -64,9 +67,9 @@ import com.nimbusds.jwt.SignedJWT;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class TripApiIT {
 
+  /** A API conecta sem BYPASSRLS, como em produção (ADR 0010). */
   @Container
-  @ServiceConnection
-  static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:15-alpine");
+  static final PostgreSQLContainer<?> POSTGRES = AppUserPostgres.container();
 
   static final WireMockServer EXTERNAL = new WireMockServer(wireMockConfig().dynamicPort());
   static final String REALM_PATH = "/realms/smartroute";
@@ -81,6 +84,7 @@ class TripApiIT {
 
   @DynamicPropertySource
   static void externalServices(DynamicPropertyRegistry registry) {
+    AppUserPostgres.register(registry, POSTGRES);
     registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", () -> EXTERNAL.baseUrl() + REALM_PATH);
     registry.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri", () -> EXTERNAL.baseUrl() + JWKS_PATH);
     registry.add("ai-engine.token", () -> AI_ENGINE_TOKEN);
@@ -159,7 +163,9 @@ class TripApiIT {
     assertThat(completed.get("actualArrival")).isNotNull();
     assertThat(completed.get("allowedTransitions")).isEqualTo(List.of());
 
-    assertThat(jdbc.queryForObject("select status from trip.trips where id = ?::uuid", String.class, id))
+    // O usuário da API só enxerga a viagem na transportadora dela (RLS, TEN-017)
+    assertThat(TenantContext.callAs(TestTenants.INITIAL,
+        () -> jdbc.queryForObject("select status from trip.trips where id = ?::uuid", String.class, id)))
         .isEqualTo("COMPLETED");
     Map<String, Object> page = api.get().uri("/trips?status=COMPLETED").retrieve().body(MAP);
     assertThat((List<Map<String, Object>>) page.get("items")).extracting(item -> item.get("id")).contains((Object) id);
@@ -203,6 +209,7 @@ class TripApiIT {
         .audience(audience)
         .claim("preferred_username", username)
         .claim("realm_access", Map.of("roles", List.of(roles)))
+        .claim("tenant_id", "00000000-0000-4000-8000-000000000001")
         .issueTime(Date.from(now))
         .expirationTime(Date.from(now.plusSeconds(300)))
         .build();

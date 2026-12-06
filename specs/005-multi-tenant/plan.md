@@ -191,6 +191,11 @@ Três migrations novas. Nenhuma migration mergeada é editada.
     - resultado: a transação `REQUIRES_NEW` do ouvinte abre com o tenant já definido.
   - **Jobs agendados:** sem evento, usam `TenantContext.runAs` em volta de uma chamada a um serviço
     `@Transactional`, nunca dentro dele.
+  - **Nota da implementação (sem mudança de comportamento):** a classe ficou
+    `shared.tenant.TenantEventListenerAdvisor`, um `StaticMethodMatcherPointcutAdvisor` do Spring AOP com
+    papel de infraestrutura, porque o AspectJ (`@Aspect`) não está no classpath. Ela também reconhece
+    `@EventListener`, e a ordem `HIGHEST_PRECEDENCE` foi conferida na cadeia de advisors real
+    (`TenantEventListenerTest`).
   - **Prova:** o teste de TEN-019 usa um `@ApplicationModuleListener` real e o usuário `smartroute_app` de
     verdade, no Testcontainers. No zonky, um superusuário ignoraria a RLS e o teste passaria mesmo com
     o bug.

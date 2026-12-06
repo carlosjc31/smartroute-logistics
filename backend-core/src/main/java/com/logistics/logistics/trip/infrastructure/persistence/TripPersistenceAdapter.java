@@ -28,16 +28,16 @@ public class TripPersistenceAdapter implements TripRepositoryPort {
   }
 
   @Override
-  public Optional<Trip> findById(UUID id) {
-    return repository.findById(id).map(TripEntityMapper::toDomain);
+  public Optional<Trip> findById(UUID tenantId, UUID id) {
+    return repository.findByIdAndTenantId(id, tenantId).map(TripEntityMapper::toDomain);
   }
 
   @Override
-  public PageResult<Trip> findAll(TripStatus status, int page, int size) {
+  public PageResult<Trip> findAll(UUID tenantId, TripStatus status, int page, int size) {
     PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     Page<TripEntity> result = status == null
-        ? repository.findAll(pageable)
-        : repository.findByStatus(status, pageable);
+        ? repository.findByTenantId(tenantId, pageable)
+        : repository.findByTenantIdAndStatus(tenantId, status, pageable);
     return new PageResult<>(result.map(TripEntityMapper::toDomain).getContent(),
         result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
   }
