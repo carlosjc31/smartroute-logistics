@@ -24,6 +24,7 @@ public final class AppUserPostgres {
     registry.add("spring.datasource.url", postgres::getJdbcUrl);
     registry.add("spring.datasource.username", () -> APP_USER);
     registry.add("spring.datasource.password", () -> APP_PASSWORD);
+    registry.add("spring.flyway.url", postgres::getJdbcUrl);
     registry.add("spring.flyway.user", postgres::getUsername);
     registry.add("spring.flyway.password", postgres::getPassword);
     registry.add("app.security.require-rls-role", () -> "true");
