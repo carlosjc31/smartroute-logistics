@@ -2,7 +2,7 @@
 id: "005"
 title: Multi-tenant (transportadoras)
 prefix: TEN
-status: draft
+status: approved
 issues: [36]
 module: tenant
 depends_on: ["001", "004"]
