@@ -10,6 +10,7 @@ import com.logistics.logistics.shared.domain.Coordinates;
  */
 public record Trip(
   UUID id,
+  UUID tenantId,
   Coordinates origin,
   Coordinates destination,
   String originLabel,
@@ -25,6 +26,7 @@ public record Trip(
 ) {
   public Trip {
     require(id, "Id é obrigatório");
+    require(tenantId, "Transportadora é obrigatória");
     require(origin, "Origem é obrigatória");
     require(destination, "Destino é obrigatório");
     require(payloadWeight, "Peso é obrigatório");
@@ -37,10 +39,10 @@ public record Trip(
       throw new IllegalArgumentException("Origem e destino não podem ser iguais");
   }
 
-  /** Cria uma nova viagem pendente, ainda sem previsão de chegada. */
-  public static Trip create(Coordinates origin, Coordinates destination, String originLabel,
+  /** Cria uma nova viagem pendente da transportadora informada, ainda sem previsão de chegada. */
+  public static Trip create(UUID tenantId, Coordinates origin, Coordinates destination, String originLabel,
       String destinationLabel, Double payloadWeight, OffsetDateTime departureTime, OffsetDateTime now) {
-    return new Trip(UUID.randomUUID(), origin, destination, originLabel, destinationLabel, payloadWeight,
+    return new Trip(UUID.randomUUID(), tenantId, origin, destination, originLabel, destinationLabel, payloadWeight,
         departureTime, TripStatus.PENDING, null, null, null, null, now);
   }
 
@@ -56,7 +58,7 @@ public record Trip(
   }
 
   public Trip withPrediction(EtaPrediction prediction) {
-    return new Trip(id, origin, destination, originLabel, destinationLabel, payloadWeight, departureTime, status,
+    return new Trip(id, tenantId, origin, destination, originLabel, destinationLabel, payloadWeight, departureTime, status,
         estimateArrival(prediction.hours()), prediction.modelVersion(), prediction.source(), actualArrival, createdAt);
   }
 
@@ -65,7 +67,7 @@ public record Trip(
     if (!status.canTransitionTo(target))
       throw new InvalidStatusTransitionException(status, target);
     OffsetDateTime arrival = target == TripStatus.COMPLETED ? now : actualArrival;
-    return new Trip(id, origin, destination, originLabel, destinationLabel, payloadWeight, departureTime, target,
+    return new Trip(id, tenantId, origin, destination, originLabel, destinationLabel, payloadWeight, departureTime, target,
         predictedArrival, etaModelVersion, etaSource, arrival, createdAt);
   }
 

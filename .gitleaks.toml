@@ -9,6 +9,8 @@ regexes = [
   '''password_secure''',
   '''dev-local-token''',
   '''(it|test)-service-token''',
+  '''it-only-not-a-secret''',
+  '''rls-test-only''',
 ]
 paths = [
   '''\.env\.example$''',

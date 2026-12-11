@@ -16,11 +16,15 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-logistics_db}
       POSTGRES_USER: ${POSTGRES_USER:-user_admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+      # Usuário da aplicação (sem BYPASSRLS), criado por infra/postgres/init/10-app-user.sh (ADR 0010)
+      APP_DB_USER: ${APP_DB_USER:?Defina APP_DB_USER no .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD no .env}
     # Para acessar do host (psql, IDE), descomente. Em produção, nunca exponha o banco.
     # ports:
     #   - "127.0.0.1:5432:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
@@ -82,8 +86,11 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-logistics_db}
-      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-user_admin}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+      # A API usa o usuário sem BYPASSRLS; o Flyway, o dono das tabelas (ADR 0010)
+      SPRING_DATASOURCE_USERNAME: ${APP_DB_USER:?Defina APP_DB_USER no .env}
+      SPRING_DATASOURCE_PASSWORD: ${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD no .env}
+      SPRING_FLYWAY_USER: ${POSTGRES_USER:-user_admin}
+      SPRING_FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
       AI_ENGINE_URL: http://ai-engine:8000
       AI_ENGINE_TOKEN: ${AI_ENGINE_TOKEN:?Defina AI_ENGINE_TOKEN no .env}
       OIDC_ISSUER_URI: http://localhost:8180/realms/smartroute

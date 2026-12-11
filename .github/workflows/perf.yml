@@ -1,0 +1,35 @@
+name: Carga
+
+# TEN-041 (spec 005): listagem de viagens com 1 milhão de linhas e RLS, p95 < 300 ms com 10 clientes.
+# Leva alguns minutos e depende do runner; fica fora do CI de PR.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1' # segunda-feira, 06:00 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf
+  cancel-in-progress: false
+
+jobs:
+  trip-list:
+    name: Listagem de viagens (TripListPerformancePerfIT)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend-core
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: ./mvnw -B verify -Pperf
+      - name: Resultado da medida
+        if: always()
+        run: grep -ho 'TEN-041: [^<]*' target/failsafe-reports/TEST-*PerfIT.xml >> "$GITHUB_STEP_SUMMARY" || true

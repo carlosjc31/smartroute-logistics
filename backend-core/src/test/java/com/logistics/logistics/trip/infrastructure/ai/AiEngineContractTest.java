@@ -17,6 +17,7 @@ import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import com.logistics.logistics.support.TestTenants;
 import com.logistics.logistics.shared.domain.Coordinates;
 import com.logistics.logistics.trip.domain.EtaPrediction;
 import com.logistics.logistics.trip.domain.Trip;
@@ -52,7 +53,7 @@ class AiEngineContractTest {
             MediaType.APPLICATION_JSON));
     AiEngineAdapter adapter = new AiEngineAdapter(builder.build(), CircuitBreakerRegistry.ofDefaults(),
         RetryRegistry.ofDefaults());
-    Trip trip = Trip.create(new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17), null, null, 10.0,
+    Trip trip = Trip.create(TestTenants.A, new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17), null, null, 10.0,
         OffsetDateTime.of(2030, 1, 1, 8, 0, 0, 0, ZoneOffset.ofHours(-3)), OffsetDateTime.now(ZoneOffset.UTC));
 
     adapter.predict(trip);
@@ -69,7 +70,7 @@ class AiEngineContractTest {
         Files.readString(CONTRACTS.resolve("predict-eta.response.json")), MediaType.APPLICATION_JSON));
     AiEngineAdapter adapter = new AiEngineAdapter(builder.build(), CircuitBreakerRegistry.ofDefaults(),
         RetryRegistry.ofDefaults());
-    Trip trip = Trip.create(new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17), null, null, 10.0,
+    Trip trip = Trip.create(TestTenants.A, new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17), null, null, 10.0,
         OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
 
     EtaPrediction prediction = adapter.predict(trip);

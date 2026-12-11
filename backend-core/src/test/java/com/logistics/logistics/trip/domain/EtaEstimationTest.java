@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import com.logistics.logistics.support.TestTenants;
 import com.logistics.logistics.shared.domain.Coordinates;
 
 class EtaEstimationTest {
@@ -18,7 +19,7 @@ class EtaEstimationTest {
   private static final ZoneOffset BRT = ZoneOffset.ofHours(-3);
 
   private static Trip trip(double weight, int departureHour) {
-    return Trip.create(new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17), null, null, weight,
+    return Trip.create(TestTenants.A, new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17), null, null, weight,
         OffsetDateTime.of(2030, 1, 1, departureHour, 0, 0, 0, BRT), OffsetDateTime.now(ZoneOffset.UTC));
   }
 
@@ -72,9 +73,9 @@ class EtaEstimationTest {
   @Test
   void rejectsNegativeWeightAndMissingFields() {
     assertThatThrownBy(() -> trip(-1.0, 8)).isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> Trip.create(null, new Coordinates(0.0, 0.0), null, null, 1.0,
+    assertThatThrownBy(() -> Trip.create(TestTenants.A, null, new Coordinates(0.0, 0.0), null, null, 1.0,
         OffsetDateTime.now(), OffsetDateTime.now())).isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> Trip.create(new Coordinates(1.0, 1.0), new Coordinates(0.0, 0.0), null, null, 1.0,
+    assertThatThrownBy(() -> Trip.create(TestTenants.A, new Coordinates(1.0, 1.0), new Coordinates(0.0, 0.0), null, null, 1.0,
         null, OffsetDateTime.now())).isInstanceOf(IllegalArgumentException.class);
   }
 

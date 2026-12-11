@@ -22,8 +22,10 @@ import com.logistics.logistics.audit.AuditAction;
 import com.logistics.logistics.audit.AuditEntry;
 import com.logistics.logistics.audit.AuditService;
 import com.logistics.logistics.audit.InMemoryAuditLog;
+import com.logistics.logistics.shared.application.CurrentTenantPort;
 import com.logistics.logistics.shared.application.PageResult;
 import com.logistics.logistics.shared.domain.Coordinates;
+import com.logistics.logistics.support.TestTenants;
 import com.logistics.logistics.trip.TripCreated;
 import com.logistics.logistics.trip.TripStatusChanged;
 import com.logistics.logistics.trip.domain.EtaPrediction;
@@ -42,13 +44,15 @@ class TripServiceTest {
   private final StubEta eta = new StubEta();
   private final InMemoryAuditLog auditLog = new InMemoryAuditLog();
   private final List<Object> events = new ArrayList<>();
+  private UUID tenant = TestTenants.A;
   private TripService service;
 
   @BeforeEach
   void setUp() {
     Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-    service = new TripService(repository, eta, new AuditService(auditLog, () -> "ana.despacho", clock), events::add,
-        clock);
+    CurrentTenantPort currentTenant = () -> tenant;
+    service = new TripService(repository, eta, new AuditService(auditLog, () -> "ana.despacho", currentTenant, clock),
+        events::add, currentTenant, clock);
   }
 
   private CreateTripCommand command() {
@@ -66,7 +70,52 @@ class TripServiceTest {
     assertThat(trip.predictedArrival()).isEqualTo(DEPARTURE.plusMinutes(330));
     assertThat(trip.etaSource()).isEqualTo(EtaSource.MODEL);
     assertThat(trip.createdAt().toInstant()).isEqualTo(NOW);
-    assertThat(repository.findById(trip.id())).isPresent();
+    assertThat(repository.findById(TestTenants.A, trip.id())).isPresent();
+  }
+
+  // @req TEN-010, TEN-013
+  @Test
+  void newTripBelongsToTheUsersCarrier() {
+    eta.next = new EtaPrediction(5.0, null, "v1", EtaSource.MODEL);
+
+    Trip trip = service.createTrip(command());
+
+    assertThat(trip.tenantId()).isEqualTo(TestTenants.A);
+    assertThat(auditLog.entries).singleElement().extracting(AuditEntry::tenantId).isEqualTo(TestTenants.A);
+  }
+
+  // @req TEN-013
+  @Test
+  void listsOnlyTripsOfTheUsersCarrierWithMatchingTotals() {
+    eta.next = new EtaPrediction(5.0, null, "v1", EtaSource.MODEL);
+    Trip ofA = service.createTrip(command());
+    tenant = TestTenants.B;
+    Trip ofB = service.createTrip(command());
+
+    PageResult<Trip> page = service.listTrips(null, 0, 20);
+
+    assertThat(page.items()).extracting(Trip::id).containsExactly(ofB.id());
+    assertThat(page.totalItems()).isEqualTo(1);
+    assertThat(page.items()).extracting(Trip::id).doesNotContain(ofA.id());
+  }
+
+  // @req TEN-014
+  @Test
+  void tripOfAnotherCarrierBehavesAsUnknownAndIsNotChanged() {
+    eta.next = new EtaPrediction(5.0, null, "v1", EtaSource.MODEL);
+    tenant = TestTenants.B;
+    Trip ofB = service.createTrip(command());
+    events.clear();
+    int auditBefore = auditLog.entries.size();
+    tenant = TestTenants.A;
+
+    assertThatThrownBy(() -> service.getTrip(ofB.id())).isInstanceOf(TripNotFoundException.class);
+    // 404 antes da regra de transição: COMPLETED a partir de PENDING seria 409 se a viagem fosse visível
+    assertThatThrownBy(() -> service.updateStatus(ofB.id(), TripStatus.COMPLETED))
+        .isInstanceOf(TripNotFoundException.class);
+    assertThat(repository.findById(TestTenants.B, ofB.id())).contains(ofB);
+    assertThat(auditLog.entries).hasSize(auditBefore);
+    assertThat(events).isEmpty();
   }
 
   // @req TRIP-004
@@ -123,7 +172,7 @@ class TripServiceTest {
     assertThat(auditLog.entries).hasSize(1);
   }
 
-  // @req TRIP-014
+  // @req TRIP-014, TEN-016
   @Test
   void publishesEventsWithoutPersonalData() {
     eta.next = new EtaPrediction(5.0, 0.89, "v1", EtaSource.MODEL);
@@ -131,13 +180,13 @@ class TripServiceTest {
     service.updateStatus(trip.id(), TripStatus.IN_TRANSIT);
 
     assertThat(events).containsExactly(
-        new TripCreated(trip.id(), "PENDING", DEPARTURE, trip.createdAt()),
-        new TripStatusChanged(trip.id(), "PENDING", "IN_TRANSIT", NOW.atOffset(ZoneOffset.UTC)));
+        new TripCreated(trip.id(), TestTenants.A, "PENDING", DEPARTURE, trip.createdAt()),
+        new TripStatusChanged(trip.id(), TestTenants.A, "PENDING", "IN_TRANSIT", NOW.atOffset(ZoneOffset.UTC)));
     // Records sem campos de localização: só id, status e datas
     assertThat(TripCreated.class.getRecordComponents()).extracting(c -> c.getName())
-        .containsExactly("tripId", "status", "departureTime", "occurredAt");
+        .containsExactly("tripId", "tenantId", "status", "departureTime", "occurredAt");
     assertThat(TripStatusChanged.class.getRecordComponents()).extracting(c -> c.getName())
-        .containsExactly("tripId", "previousStatus", "status", "occurredAt");
+        .containsExactly("tripId", "tenantId", "previousStatus", "status", "occurredAt");
   }
 
   // @req TRIP-014
@@ -190,13 +239,14 @@ class TripServiceTest {
     }
 
     @Override
-    public Optional<Trip> findById(UUID id) {
-      return Optional.ofNullable(trips.get(id));
+    public Optional<Trip> findById(UUID tenantId, UUID id) {
+      return Optional.ofNullable(trips.get(id)).filter(t -> t.tenantId().equals(tenantId));
     }
 
     @Override
-    public PageResult<Trip> findAll(TripStatus status, int page, int size) {
+    public PageResult<Trip> findAll(UUID tenantId, TripStatus status, int page, int size) {
       List<Trip> all = new ArrayList<>(trips.values().stream()
+          .filter(t -> t.tenantId().equals(tenantId))
           .filter(t -> status == null || t.status() == status)
           .sorted(Comparator.comparing(Trip::createdAt).reversed())
           .toList());

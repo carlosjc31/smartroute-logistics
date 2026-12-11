@@ -29,7 +29,6 @@ ai-engine ([spec 003](../003-eta-inference/spec.md)); se ele estiver fora, o des
 - Viagens com várias paradas, alocação de veículo e motorista (#40).
 - Distância por estrada (#45); hoje é em linha reta (Haversine).
 - Acesso de motoristas e clientes às viagens (#38, #39).
-- Separação por transportadora (multi-tenant, #36).
 
 ## Atores e perfis
 
@@ -56,14 +55,16 @@ ai-engine ([spec 003](../003-eta-inference/spec.md)); se ele estiver fora, o des
 - **TRIP-004** — Se o ai-engine estiver indisponível (erro, timeout ou circuito aberto, depois das
   novas tentativas), o sistema deve criar a viagem mesmo assim, com a estimativa heurística (80 km/h,
   atraso proporcional ao peso, ×1,5 nos picos 7–9h e 17–19h) e origem `FALLBACK`, sinalizada no painel.
-- **TRIP-005** — O sistema deve listar as viagens da mais recente para a mais antiga, paginadas (página
+- **TRIP-005** — O sistema deve listar as viagens da transportadora do usuário (TEN-013) da mais recente para a mais antiga, paginadas (página
   padrão 0, tamanho padrão 20, máximo 100), com filtro opcional por status. Tamanho acima do máximo
   deve ser recusado com `400`.
-- **TRIP-006** — O sistema deve detalhar uma viagem pelo id, com a chegada prevista e o modelo usado.
-  Id desconhecido deve responder `404`.
+- **TRIP-006** — O sistema deve detalhar uma viagem da transportadora do usuário pelo id, com a chegada
+  prevista e o modelo usado. Id desconhecido, ou de outra transportadora, deve responder `404` (TEN-014).
 - **TRIP-007** — O sistema deve aceitar só estas transições de status: `PENDING → IN_TRANSIT |
   CANCELLED`, `IN_TRANSIT → DELAYED | COMPLETED`, `DELAYED → COMPLETED`. `COMPLETED` e `CANCELLED` são
   finais. Transição inválida deve responder `409`, e o painel deve oferecer só as transições permitidas.
+  Só se altera viagem da transportadora do usuário; a de outra responde `404`, mesmo com corpo inválido
+  (TEN-014).
 - **TRIP-008** — Quando a viagem é concluída, o sistema deve registrar a chegada real. As demais
   transições preservam a previsão e não alteram a chegada real.
 - **TRIP-009** — No painel, o despachante deve localizar origem e destino pelo nome
@@ -73,25 +74,28 @@ ai-engine ([spec 003](../003-eta-inference/spec.md)); se ele estiver fora, o des
 ### Auditoria
 
 - **TRIP-010** — A criação e cada mudança de status devem gerar um registro de auditoria na mesma
-  transação, com ator (`preferred_username`), data/hora, ação e estados antes/depois. Transição recusada
-  não gera registro.
+  transação, com ator (`preferred_username`), transportadora (TEN-015), data/hora, ação e estados
+  antes/depois. Transição recusada não gera registro.
 - **TRIP-011** — Os estados auditados nunca devem conter coordenadas nem rótulos de endereço.
 - **TRIP-012** — O banco deve recusar `UPDATE`, `DELETE` e `TRUNCATE` na tabela de auditoria.
 - **TRIP-013** — O histórico de auditoria de uma viagem deve ser lido em
-  `GET /api/v1/audit/trips/{id}`, do mais recente para o mais antigo.
+  `GET /api/v1/audit/trips/{id}`, do mais recente para o mais antigo, só com registros da transportadora
+  do usuário (TEN-013).
 
 ### Eventos
 
 - **TRIP-014** — Quando uma viagem é criada ou muda de status, o sistema deve publicar o evento
-  `TripCreated` ou `TripStatusChanged` na mesma transação, com o id da viagem, o status (anterior e novo,
+  `TripCreated` ou `TripStatusChanged` na mesma transação, com o id da viagem, o id da transportadora
+  (TEN-016), o status (anterior e novo,
   na mudança) e as datas, e nunca com coordenadas nem rótulos de endereço. Transição recusada não publica
   evento. Os consumidores (notificações, #43) recebem depois do commit, pelo outbox (ADR 0004).
 
 ### Segurança e acesso
 
 - **TRIP-020** — Somente `ADMIN` e `DISPATCHER` devem acessar `/api/v1/trips/**`; os demais perfis
-  recebem `403`.
-- **TRIP-021** — Somente `ADMIN` deve ler a auditoria; os demais perfis recebem `403`.
+  recebem `403`. Além do perfil, o usuário precisa de transportadora ativa (TEN-011).
+- **TRIP-021** — Somente `ADMIN` deve ler a auditoria; os demais perfis recebem `403`. Além do perfil, o
+  usuário precisa de transportadora ativa (TEN-011).
 - **TRIP-022** [pendente] — `DRIVER` deve ver só as viagens em que está alocado (#38, Fase 4).
 - **TRIP-023** [pendente] — `CUSTOMER` deve ver só as viagens dos próprios pedidos (#39, Fase 4).
 

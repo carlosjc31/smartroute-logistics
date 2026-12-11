@@ -1,6 +1,6 @@
 # 0010 — Isolamento multi-tenant por coluna `tenant_id` com Row-Level Security
 
-- **Status:** Proposta
+- **Status:** Aceita
 - **Data:** 2026-12-06
 - **Specs e issues:** #36, `specs/005-multi-tenant`
 
@@ -57,7 +57,7 @@ Hoje a aplicação se conecta com o `POSTGRES_USER` do compose, que é superusu�
      (`entity_type = 'CARRIER' AND entity_id = tenant_id`).
    - O cadastro de transportadoras e o outbox não têm RLS: não guardam dado operacional.
 7. **Trabalho assíncrono.** Os eventos com tenant implementam `TenantScopedEvent`.
-   - Um aspecto de precedência máxima envolve os métodos com `@ApplicationModuleListener` ou
+   - Um advisor do Spring AOP (`TenantEventListenerAdvisor`) de precedência máxima envolve os métodos com `@ApplicationModuleListener` ou
      `@TransactionalEventListener` que recebem esse tipo, e define o tenant **antes** da transação do
      ouvinte abrir. Ele já roda na thread assíncrona, porque o advisor do `@Async` vem primeiro.
    - Jobs agendados chamam `TenantContext.runAs(tenantId, ...)` **em volta** de um serviço

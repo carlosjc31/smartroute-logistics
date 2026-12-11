@@ -18,8 +18,9 @@ estão em [`CLAUDE.md`](../CLAUDE.md#segurança-regras-não-negociáveis).
 
 | Perfil | Acesso hoje |
 |---|---|
-| `ADMIN` | Viagens, geocodificação e auditoria (`/api/v1/audit/**`) |
-| `DISPATCHER` | Viagens e geocodificação |
+| `ADMIN` | Viagens, geocodificação e auditoria (`/api/v1/audit/**`) da própria transportadora |
+| `DISPATCHER` | Viagens e geocodificação da própria transportadora |
+| `PLATFORM_ADMIN` | Só o cadastro de transportadoras (`/api/v1/carriers/**`). Não lê viagens, auditoria nem geocodificação, mesmo com `tenant_id` no token |
 | `DRIVER`, `CUSTOMER` | Nenhum ainda. Precisam de vínculo com a viagem, que chega na Fase 4 (#38, #39) |
 
 - Rotas públicas: só `/actuator/health` e, fora de produção, o Swagger. Qualquer rota não mapeada é
@@ -28,9 +29,55 @@ estão em [`CLAUDE.md`](../CLAUDE.md#segurança-regras-não-negociáveis).
   se o token expirou ou foi forjado) e `403 Acesso negado`.
 - O realm tem proteção contra força bruta (bloqueio temporário após 5 falhas) e política de senha.
 
-Usuários de desenvolvimento (senha em `KEYCLOAK_DEV_USERS_PASSWORD` do `.env`): `admin.dev`
-(ADMIN + DISPATCHER), `despacho.dev` (DISPATCHER) e `motorista.dev` (DRIVER). **Em produção, remova a
-seção `users` do realm** e crie os usuários pelo console ou por federação (LDAP/AD, SSO da empresa).
+Usuários de desenvolvimento (senha em `KEYCLOAK_DEV_USERS_PASSWORD` do `.env`):
+
+| Usuário | Perfis | Transportadora (`tenant_id`) |
+|---|---|---|
+| `admin.dev` | ADMIN + DISPATCHER | Inicial (`00000000-0000-4000-8000-000000000001`) |
+| `despacho.dev` | DISPATCHER | Inicial |
+| `motorista.dev` | DRIVER | Nenhuma |
+| `plataforma.dev` | PLATFORM_ADMIN | Nenhuma (rotas de plataforma não usam) |
+| `semvinculo.dev` | DISPATCHER | Nenhuma: recebe o aviso de transportadora indisponível |
+
+**Em produção, remova a seção `users` do realm** e crie os usuários pelo console ou por federação
+(LDAP/AD, SSO da empresa).
+
+O `--import-realm` não reimporta um realm que já existe. Depois de mudar o
+`smartroute-realm.json`, recrie o Keycloak de desenvolvimento (ele usa banco em memória):
+`docker compose up -d --force-recreate keycloak`.
+
+## Isolamento por transportadora (spec 005, ADR 0010)
+
+- **De onde vem a transportadora:** só da claim `tenant_id` do token, um atributo do usuário no Keycloak
+  que só um administrador do Keycloak edita (o usuário não muda o próprio vínculo pelo console de conta).
+  Corpo, query e cabeçalhos nunca definem a transportadora.
+- **Validação a cada requisição:** depois da checagem de perfil, a transportadora precisa existir e estar
+  `ACTIVE` (cache de 30 s). Sem isso, a resposta é `403` com `type`
+  `urn:smartroute:problem:tenant-unavailable`, e o painel mostra o aviso com o botão de sair. Desativar
+  uma transportadora bloqueia os usuários dela em até 30 s, sem apagar dados.
+- **Filtro duplo:** as consultas filtram por `tenant_id`, e o PostgreSQL aplica Row-Level Security em
+  `trip.trips` e `audit.audit_log` com a variável de sessão `app.tenant_id`, definida a cada conexão
+  tirada do pool. Sem a variável, as tabelas retornam zero linhas e recusam escrita. Viagem de outra
+  transportadora responde `404`, como se não existisse.
+- **Dois usuários de banco:**
+
+  | Usuário | Para quê | Quem cria |
+  |---|---|---|
+  | Dono das tabelas (`POSTGRES_USER` no compose; `SPRING_FLYWAY_USER`) | Só as migrations do Flyway | O provisionamento do banco |
+  | Aplicação (`APP_DB_USER`; `SPRING_DATASOURCE_USERNAME`) | A API, membro do papel `smartroute_app`: sem `SUPERUSER`, sem `BYPASSRLS` e sem posse de tabelas | No compose, o [`infra/postgres/init/10-app-user.sh`](../infra/postgres/init/10-app-user.sh) na criação do volume. Em produção, quem administra o banco cria o login `IN ROLE smartroute_app` antes do primeiro deploy (a V7 cria o grupo, se faltar) |
+
+  As permissões nas tabelas vêm das migrations; a auditoria só tem `SELECT` e `INSERT`. A aplicação
+  **recusa subir** se o usuário dela ignorar a RLS (superusuário, `BYPASSRLS` ou dono de tabela
+  protegida, mesmo por papel herdado).
+- **Volume de desenvolvimento criado antes da spec 005:** o script de init só roda num volume novo. Crie
+  o usuário da aplicação uma vez com
+  `docker compose exec db sh /docker-entrypoint-initdb.d/10-app-user.sh`.
+- **Tabela nova com dado de transportadora** nasce com `tenant_id`, índice, política e `GRANT` na mesma
+  migration; o `RlsCoverageTest` falha se faltar a política.
+- **Cache de geocodificação** separado por transportadora, para que o tempo de resposta não revele o que
+  outra buscou.
+- **Painel:** ao sair, ou quando a sessão passa a ser de outro usuário, o cache do TanStack Query é
+  descartado antes de qualquer tela.
 
 ## CORS, headers e rate limit (#29)
 
@@ -59,7 +106,7 @@ seção `users` do realm** e crie os usuários pelo console ou por federação (
 ## Segredos (#30)
 
 - Nenhuma senha tem valor padrão versionado. O `docker compose` não sobe sem `POSTGRES_PASSWORD`,
-  `AI_ENGINE_TOKEN`, `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_DEV_USERS_PASSWORD` e
+  `APP_DB_USER`, `APP_DB_PASSWORD`, `AI_ENGINE_TOKEN`, `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_DEV_USERS_PASSWORD` e
   `GRAFANA_ADMIN_PASSWORD` no `.env`. O perfil `prod` do backend falha se faltar qualquer variável.
 - O CI gera segredos aleatórios a cada execução, o que prova que nada depende de valor fixo.
 - **Produção**: injete os segredos a partir de um cofre (HashiCorp Vault, AWS Secrets Manager, Azure Key
@@ -103,7 +150,9 @@ que dependem da migração para o Spring Boot 4 (#69).
 ## Auditoria (#35)
 
 Criações e mudanças de status de viagens geram um registro em `audit_log` na mesma transação: ator
-(`preferred_username` do token), data/hora, ação e estado antes/depois. O banco recusa `UPDATE`,
+(`preferred_username` do token), transportadora, data/hora, ação e estado antes/depois. O cadastro e as
+mudanças de status de transportadoras também são auditados (na transportadora alterada), mas ainda sem
+rota de leitura. O banco recusa `UPDATE`,
 `DELETE` e `TRUNCATE` nessa tabela por trigger. Leitura: `GET /api/v1/audit/trips/{id}`, só para
 `ADMIN`.
 

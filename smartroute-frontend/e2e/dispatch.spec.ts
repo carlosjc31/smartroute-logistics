@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import { login } from './auth'
 
 /**
  * Fluxo principal: login no Keycloak → despachar uma viagem → ver o ETA → avançar o status → listar.
@@ -6,15 +7,6 @@ import { expect, test, type Page } from '@playwright/test'
  * teste não depender do Nominatim (serviço público com limite de 1 req/s).
  */
 const USERNAME = process.env.E2E_USERNAME ?? 'despacho.dev'
-const PASSWORD = process.env.E2E_PASSWORD ?? process.env.KEYCLOAK_DEV_USERS_PASSWORD
-
-async function login(page: Page) {
-  if (!PASSWORD) throw new Error('Defina E2E_PASSWORD (senha dos usuários de desenvolvimento do Keycloak)')
-  await page.waitForURL(/\/realms\/smartroute\/protocol\/openid-connect\/auth/)
-  await page.locator('#username').fill(USERNAME)
-  await page.locator('#password').fill(PASSWORD)
-  await page.locator('#kc-login').click()
-}
 const PLACES: Record<string, { lat: number; lng: number }> = {
   origem: { lat: -23.5505, lng: -46.6333 },
   destino: { lat: -22.9068, lng: -43.1729 },
@@ -33,7 +25,7 @@ test('despacha uma viagem, acompanha o status e encontra na lista', async ({ pag
   })
 
   await page.goto('/')
-  await login(page)
+  await login(page, USERNAME)
   await expect(page.getByRole('heading', { name: 'Novo despacho' })).toBeVisible()
   await expect(page.getByText(USERNAME)).toBeVisible()
 

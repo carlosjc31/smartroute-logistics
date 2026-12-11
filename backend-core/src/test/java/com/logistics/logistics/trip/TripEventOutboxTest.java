@@ -22,6 +22,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.modulith.events.ApplicationModuleListener;
 
 import com.logistics.logistics.shared.domain.Coordinates;
+import com.logistics.logistics.shared.tenant.TenantContext;
+import com.logistics.logistics.support.TestTenants;
 import com.logistics.logistics.trip.application.CreateTripCommand;
 import com.logistics.logistics.trip.application.EtaPredictionPort;
 import com.logistics.logistics.trip.application.EtaPredictionUnavailableException;
@@ -44,14 +46,15 @@ class TripEventOutboxTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired RecordingListener listener;
 
-  // @req TRIP-014
+  // @req TRIP-014, TEN-016
   @Test
   void eventIsStoredInTheOutboxAndDeliveredAfterCommit() {
     when(eta.predict(any())).thenThrow(new EtaPredictionUnavailableException("ai-engine fora", null));
 
-    Trip trip = trips.createTrip(new CreateTripCommand(new Coordinates(-23.55, -46.63),
-        new Coordinates(-22.90, -43.17), "Rua das Flores, 10", "Av. Atlântica, 500", 8.0,
-        OffsetDateTime.of(2030, 1, 2, 8, 0, 0, 0, ZoneOffset.ofHours(-3))));
+    // Como numa requisição: a transportadora é definida antes de a transação abrir
+    Trip trip = TenantContext.callAs(TestTenants.A, () -> trips.createTrip(new CreateTripCommand(
+        new Coordinates(-23.55, -46.63), new Coordinates(-22.90, -43.17), "Rua das Flores, 10", "Av. Atlântica, 500",
+        8.0, OffsetDateTime.of(2030, 1, 2, 8, 0, 0, 0, ZoneOffset.ofHours(-3)))));
 
     await().atMost(Duration.ofSeconds(10)).until(() -> listener.received().contains(trip.id()));
     await().atMost(Duration.ofSeconds(10)).until(() -> completedPublications(trip.id()) == 1);
@@ -60,6 +63,8 @@ class TripEventOutboxTest {
         "select serialized_event from events.event_publication where serialized_event like ?", String.class,
         "%" + trip.id() + "%");
     assertThat(stored).doesNotContain("Rua das Flores", "Atlântica", "-23.55", "-46.63");
+    // TEN-016: o evento leva a transportadora da viagem
+    assertThat(stored).contains(TestTenants.A.toString());
   }
 
   private int completedPublications(UUID tripId) {

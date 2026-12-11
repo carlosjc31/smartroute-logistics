@@ -10,6 +10,7 @@ final class TripEntityMapper {
   static TripEntity toEntity(Trip trip) {
     TripEntity entity = new TripEntity();
     entity.setId(trip.id());
+    entity.setTenantId(trip.tenantId());
     entity.setOriginLat(trip.origin().lat());
     entity.setOriginLng(trip.origin().lng());
     entity.setDestLat(trip.destination().lat());
@@ -30,6 +31,7 @@ final class TripEntityMapper {
   static Trip toDomain(TripEntity entity) {
     return new Trip(
         entity.getId(),
+        entity.getTenantId(),
         new Coordinates(entity.getOriginLat(), entity.getOriginLng()),
         new Coordinates(entity.getDestLat(), entity.getDestLng()),
         entity.getOriginLabel(),

@@ -46,7 +46,8 @@ User-Agent identificável).
 - **GEO-002** — Se nenhum lugar for encontrado, o sistema deve responder `404`, e o painel deve avisar
   qual cidade não foi encontrada.
 - **GEO-003** — Resultados encontrados devem ficar em cache por 24 horas, sem diferenciar maiúsculas e
-  espaços nas pontas. Buscas sem resultado não entram no cache.
+  espaços nas pontas. Buscas sem resultado não entram no cache. O cache é separado por transportadora,
+  para que o tempo de resposta não revele o que outra buscou (spec 005).
 
 ### Integração com o provedor
 
@@ -57,7 +58,8 @@ User-Agent identificável).
 
 ### Segurança e acesso
 
-- **GEO-010** — Somente `ADMIN` e `DISPATCHER` devem geocodificar; os demais perfis recebem `403`.
+- **GEO-010** — Somente `ADMIN` e `DISPATCHER` devem geocodificar; os demais perfis recebem `403`. Além
+  do perfil, o usuário precisa de transportadora ativa (TEN-011, ([spec 005](../005-multi-tenant/spec.md))).
 
 ## Critérios de aceite
 

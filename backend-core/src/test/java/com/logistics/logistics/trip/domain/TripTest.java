@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 
 import org.junit.jupiter.api.Test;
 
+import com.logistics.logistics.support.TestTenants;
 import com.logistics.logistics.shared.domain.Coordinates;
 
 class TripTest {
@@ -19,7 +20,7 @@ class TripTest {
   static final OffsetDateTime NOW = OffsetDateTime.of(2029, 12, 31, 12, 0, 0, 0, ZoneOffset.UTC);
 
   static Trip trip(Coordinates origin, Coordinates destination, Double weight) {
-    return Trip.create(origin, destination, "SP", "RJ", weight, DEPARTURE, NOW);
+    return Trip.create(TestTenants.A, origin, destination, "SP", "RJ", weight, DEPARTURE, NOW);
   }
 
   // @req TRIP-001

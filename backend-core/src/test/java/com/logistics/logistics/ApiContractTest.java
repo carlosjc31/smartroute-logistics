@@ -24,6 +24,9 @@ import com.logistics.logistics.audit.infrastructure.web.AuditController;
 import com.logistics.logistics.geocoding.application.GeocodingService;
 import com.logistics.logistics.geocoding.infrastructure.web.GeocodingController;
 import com.logistics.logistics.shared.security.SecurityConfig;
+import com.logistics.logistics.support.TestTenants;
+import com.logistics.logistics.tenant.application.CarrierService;
+import com.logistics.logistics.tenant.infrastructure.web.CarrierController;
 import com.logistics.logistics.trip.application.TripService;
 import com.logistics.logistics.trip.infrastructure.web.TripController;
 
@@ -31,8 +34,8 @@ import com.logistics.logistics.trip.infrastructure.web.TripController;
  * Contract-first (ADR 0009): as rotas que o backend publica são exatamente as do contrato. As interfaces
  * geradas garantem que toda operação do contrato existe; este teste pega a rota escrita à mão fora dele.
  */
-@WebMvcTest({TripController.class, GeocodingController.class, AuditController.class})
-@Import(SecurityConfig.class)
+@WebMvcTest({TripController.class, GeocodingController.class, AuditController.class, CarrierController.class})
+@Import({SecurityConfig.class, TestTenants.ActiveDirectory.class})
 class ApiContractTest {
 
   private static final Path CONTRACT = Path.of("..", "contracts", "api", "openapi.yaml");
@@ -42,6 +45,7 @@ class ApiContractTest {
   @MockBean TripService tripService;
   @MockBean GeocodingService geocodingService;
   @MockBean AuditService auditService;
+  @MockBean CarrierService carrierService;
 
   @Test
   void publishedRoutesAreExactlyTheContractOperations() throws IOException {

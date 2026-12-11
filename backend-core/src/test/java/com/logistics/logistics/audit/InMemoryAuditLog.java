@@ -18,9 +18,9 @@ public class InMemoryAuditLog implements AuditLogPort {
   }
 
   @Override
-  public PageResult<AuditEntry> findByEntity(String entityType, UUID entityId, int page, int size) {
+  public PageResult<AuditEntry> findByEntity(UUID tenantId, String entityType, UUID entityId, int page, int size) {
     List<AuditEntry> matching = entries.stream()
-        .filter(e -> e.entityType().equals(entityType) && e.entityId().equals(entityId))
+        .filter(e -> e.tenantId().equals(tenantId) && e.entityType().equals(entityType) && e.entityId().equals(entityId))
         .sorted(Comparator.comparing(AuditEntry::occurredAt).reversed())
         .toList();
     return new PageResult<>(matching, page, size, matching.size(), matching.isEmpty() ? 0 : 1);
